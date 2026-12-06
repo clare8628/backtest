@@ -1396,9 +1396,21 @@ describe("00865B and 00719B indicators and bare symbol handling [BAC-25]", () =>
   });
 });
 
+describe("009816 KGI Taiwan TOP 50 in catalog [BAC-26]", () => {
+  it("includes 009816 with metadata", () => {
+    const entry = findEntry("009816.TW");
+    expect(entry).toBeDefined();
+    expect(entry?.name).toBe("凱基台灣TOP50");
+    expect(entry?.nameEn).toBe("KGI Taiwan TOP 50 ETF");
+    expect(entry?.category).toBe("ETF");
+    expect(entry?.expenseRatio).toBe(0.097);
+    expect(entry?.fundSizeSnapshot).toBe(215231490000);
+    expect(getManagementFee("009816.TW")).toBe(0.097);
+  });
 
-
-
-
-
-
+  it("resolves bare ticker 009816 as a Taiwan-listed TWD symbol", () => {
+    expect(findEntry("009816")?.symbol).toBe("009816.TW");
+    expect(isTaiwanListed("009816")).toBe(true);
+    expect(nativeCurrencyOf("009816")).toBe("TWD");
+  });
+});

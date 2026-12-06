@@ -129,6 +129,8 @@ export const SYMBOL_CATALOG: CatalogEntry[] = [
   // fixed published rates — expect them to drift as fund size changes.
   { symbol: "0050.TW", name: "元大台灣50 ETF", nameEn: "Yuanta Taiwan Top 50 ETF", category: "ETF", expenseRatio: 0.20, fundSizeSnapshot: 2283731419136 },
   { symbol: "006208.TW", name: "富邦台50 ETF", nameEn: "Fubon Taiwan 50 ETF", category: "ETF", expenseRatio: 0.23, fundSizeSnapshot: 435006078976 },
+  // 009816: listed 2026-02-03; mgmt 0.07% + custody 0.027%; AUM NT$215,231.49M (KGI factsheet 2026-10-31); no distributions
+  { symbol: "009816.TW", name: "凱基台灣TOP50", nameEn: "KGI Taiwan TOP 50 ETF", category: "ETF", expenseRatio: 0.097, fundSizeSnapshot: 215231490000 },
   { symbol: "0056.TW", name: "元大高股息 ETF", nameEn: "Yuanta Taiwan Dividend Plus ETF", category: "ETF", expenseRatio: 0.66, fundSizeSnapshot: 703518998528 },
   { symbol: "00878.TW", name: "國泰永續高股息 ETF", nameEn: "Cathay Taiwan ESG High Dividend ETF", category: "ETF", expenseRatio: 0.59, fundSizeSnapshot: 594163007488 },
   { symbol: "00919.TW", name: "群益台灣精選高息 ETF", nameEn: "Capital Taiwan Top Dividend Select ETF", category: "ETF", expenseRatio: 0.55, fundSizeSnapshot: 538296778752 },
