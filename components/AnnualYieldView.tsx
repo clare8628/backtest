@@ -66,6 +66,7 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
   const [hoveredYear, setHoveredYear] = useState<number | null>(null);
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const [hoveredCrisisDate, setHoveredCrisisDate] = useState<string | null>(null);
+  const [viewLayout, setViewLayout] = useState<"shared" | "split">("shared");
   const [hoveredSegment, setHoveredSegment] = useState<{
     symbol: string;
     code: string;
@@ -173,8 +174,8 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
   const zeroY = yOf(0);
 
   const groupSlotW = plotW / years.length;
-  const groupInnerW = Math.min(groupSlotW * 0.78, Math.max(40, series.length * 34));
-  const barGap = series.length > 1 ? Math.min(4, groupInnerW * 0.08) : 0;
+  const groupInnerW = Math.min(groupSlotW * 0.72, Math.max(34, series.length * 32));
+  const barGap = series.length > 1 ? Math.min(3.5, groupInnerW * 0.07) : 0;
   const barW = Math.max(5, (groupInnerW - barGap * (series.length - 1)) / series.length);
   const showDirectLabels = years.length * series.length <= 36 && barW >= 18;
 
@@ -184,36 +185,499 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
     <div className="flex flex-col gap-3">
       {/* 上方：純 SVG 年度堆疊分組長條圖（股票型＝殖利率＋資本利得；純債＝僅殖利率） */}
       <div className="relative w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3 shadow-xs overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1 text-[11px] opacity-80">
-          <span className="font-semibold">{T.annualYieldAxis}</span>
-          {hasStackedSeries && (
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="w-2.5 h-2.5 rounded-[2px] inline-block"
-                  style={{ background: "currentColor", opacity: 0.78 }}
-                />
-                <span>
-                  {lang === "zh" ? `實心＝${T.annualYieldDivLabel}（上）` : `Solid = ${T.annualYieldDivLabel} (top)`}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1.5 text-[11px]">
+          <span className="font-semibold opacity-80">{T.annualYieldAxis}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            {hasStackedSeries && (
+              <div className="flex items-center gap-3 opacity-80">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-[2px] inline-block"
+                    style={{ background: "currentColor", opacity: 0.78 }}
+                  />
+                  <span>
+                    {lang === "zh" ? `實心＝${T.annualYieldDivLabel}（上）` : `Solid = ${T.annualYieldDivLabel} (top)`}
+                  </span>
                 </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className="w-2.5 h-2.5 rounded-[2px] inline-block"
-                  style={{
-                    background: "color-mix(in srgb, currentColor 22%, transparent)",
-                    border: "1.2px solid currentColor",
-                    opacity: 0.8,
-                  }}
-                />
-                <span>
-                  {lang === "zh" ? `淺色框＝${T.annualYieldCapGainLabel}（下）` : `Tinted = ${T.annualYieldCapGainLabel} (bottom)`}
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-2.5 h-2.5 rounded-[2px] inline-block"
+                    style={{
+                      background: "color-mix(in srgb, currentColor 22%, transparent)",
+                      border: "1.2px solid currentColor",
+                      opacity: 0.8,
+                    }}
+                  />
+                  <span>
+                    {lang === "zh" ? `淺色框＝${T.annualYieldCapGainLabel}（下）` : `Tinted = ${T.annualYieldCapGainLabel} (bottom)`}
+                  </span>
                 </span>
-              </span>
-            </div>
-          )}
+              </div>
+            )}
+
+            {series.length > 1 && (
+              <div className="flex p-0.5 bg-[var(--background)] rounded-full border border-[var(--line)]">
+                {(["shared", "split"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setViewLayout(m);
+                      setHoveredSegment(null);
+                    }}
+                    className="px-2.5 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
+                    style={{
+                      background: viewLayout === m ? "var(--orchid-ink)" : "transparent",
+                      color: viewLayout === m ? "white" : "inherit",
+                    }}
+                  >
+                    {m === "shared" ? T.annualYieldSharedAxis : T.annualYieldSplitLanes}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
+        {viewLayout === "split" && series.length > 1 ? (() => {
+          const laneH = 128;
+          const laneGap = 14;
+          const lanePadTop = 22;
+          const lanePadBottom = 10;
+          const splitTop = 26;
+          const splitBottom = 34;
+          const totalH = splitTop + series.length * laneH + (series.length - 1) * laneGap + splitBottom;
+          const splitBarW = Math.max(8, Math.min(groupSlotW * 0.54, 30));
+          const showSplitLabels = years.length <= 16 && splitBarW >= 16;
+
+          return (
+            <svg
+              viewBox={`0 0 ${width} ${totalH}`}
+              className="w-full select-none"
+              style={{ minWidth: 320, maxWidth: "100%", height: "auto", display: "block" }}
+              role="img"
+              aria-label={T.annualYieldAxis}
+              onMouseLeave={() => {
+                setHoveredYear(null);
+                setHoveredSegment(null);
+              }}
+            >
+              {/* 貫穿所有分層的年度斑馬底紋、危機底帶、垂直分隔線與頂部紅點 */}
+              {years.map((year, yi) => {
+                const slotX = padding.left + yi * groupSlotW;
+                const isHovered = hoveredYear === year;
+                const isPartial = partialYears.has(year);
+                const yearCrises = crisesByYear.get(year) ?? [];
+                const hasCrisis = yearCrises.length > 0;
+                const bandH = totalH - splitTop - splitBottom;
+
+                return (
+                  <g
+                    key={`bg-${year}`}
+                    onMouseEnter={() => setHoveredYear(year)}
+                    style={{ cursor: "pointer" }}
+                  >
+                    {yi > 0 && (
+                      <line
+                        x1={slotX}
+                        x2={slotX}
+                        y1={splitTop}
+                        y2={totalH - splitBottom}
+                        stroke="var(--line)"
+                        strokeWidth={1}
+                        strokeDasharray="2 3"
+                        opacity={0.55}
+                      />
+                    )}
+                    <rect
+                      x={slotX + 1.5}
+                      y={splitTop}
+                      width={Math.max(0, groupSlotW - 3)}
+                      height={bandH}
+                      rx={5}
+                      fill={hasCrisis ? "#E11D48" : isHovered ? "var(--orchid-ink)" : "currentColor"}
+                      fillOpacity={
+                        hasCrisis
+                          ? isHovered
+                            ? 0.12
+                            : 0.05
+                          : isHovered
+                          ? 0.065
+                          : yi % 2 === 0
+                          ? 0.032
+                          : 0
+                      }
+                    />
+                    {hasCrisis && (
+                      <g>
+                        {isHovered && (
+                          <line
+                            x1={slotX + 6}
+                            x2={slotX + groupSlotW - 6}
+                            y1={splitTop}
+                            y2={splitTop}
+                            stroke="#DC2626"
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                          />
+                        )}
+                        <circle
+                          cx={slotX + groupSlotW / 2}
+                          cy={splitTop - 11}
+                          r={yearCrises.length > 1 ? 7 : isHovered ? 5 : 4}
+                          fill="#DC2626"
+                          stroke="var(--surface)"
+                          strokeWidth={1.5}
+                        />
+                        {yearCrises.length > 1 && (
+                          <text
+                            x={slotX + groupSlotW / 2}
+                            y={splitTop - 7.5}
+                            textAnchor="middle"
+                            fontSize={8.5}
+                            fontWeight={700}
+                            fill="#FFFFFF"
+                          >
+                            {yearCrises.length}
+                          </text>
+                        )}
+                      </g>
+                    )}
+                    <text
+                      x={slotX + groupSlotW / 2}
+                      y={totalH - 11}
+                      textAnchor="middle"
+                      fontSize={11}
+                      fontWeight={isHovered || hasCrisis ? 700 : 500}
+                      fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
+                      opacity={isHovered ? 1 : 0.78}
+                    >
+                      {year}
+                      {isPartial ? "*" : ""}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* 各標的獨立 Y 軸分層子圖 */}
+              {series.map((s, si) => {
+                const laneTop = splitTop + si * (laneH + laneGap);
+                const innerTop = laneTop + lanePadTop;
+                const innerH = laneH - lanePadTop - lanePadBottom;
+                const color = colorOf(s.symbol, si);
+                const { code, name } = symbolLabel(s.symbol, lang, s.simulated);
+                const isBond = !!s.isBondEtf;
+                const isDimmed = hoveredSymbol !== null && hoveredSymbol !== s.symbol;
+
+                // 計算此標的專屬 Y 軸範圍
+                let sMin = 0;
+                let sMax = 0;
+                for (const p of s.annualYields ?? []) {
+                  const d = Math.max(0, p.yieldPct ?? 0);
+                  const c = p.capitalGainPct ?? null;
+                  const topVal = d + (c !== null && c > 0 ? c : 0);
+                  const botVal = c !== null && c < 0 ? c : 0;
+                  if (topVal > sMax) sMax = topVal;
+                  if (botVal < sMin) sMin = botVal;
+                }
+                const { yMin: lMin, yMax: lMax, ticks: lTicks } = niceBounds(sMin, sMax);
+                const lSpan = Math.max(1e-6, lMax - lMin);
+                const lyOf = (val: number) => innerTop + ((lMax - val) / lSpan) * innerH;
+                const lZeroY = lyOf(0);
+                // 精簡 Y 軸刻度（保留最大、0、最小避免擁擠）
+                const shownTicks = [...new Set([lMax, 0, ...(lMin < 0 ? [lMin] : [])])];
+
+                return (
+                  <g key={`lane-${s.symbol}`} opacity={isDimmed ? 0.25 : 1}>
+                    {/* 分層分隔線 */}
+                    {si > 0 && (
+                      <line
+                        x1={padding.left}
+                        x2={width - padding.right}
+                        y1={laneTop - laneGap / 2}
+                        y2={laneTop - laneGap / 2}
+                        stroke="var(--line)"
+                        strokeWidth={1}
+                        opacity={0.7}
+                      />
+                    )}
+
+                    {/* 標的分層標題 */}
+                    <g
+                      onMouseEnter={() => setHoveredSymbol(s.symbol)}
+                      onMouseLeave={() => setHoveredSymbol(null)}
+                      style={{ cursor: "pointer" }}
+                    >
+                      <rect x={padding.left} y={laneTop + 3} width={8} height={8} rx={2} fill={color} />
+                      <text
+                        x={padding.left + 13}
+                        y={laneTop + 11}
+                        fontSize={11}
+                        fontWeight={700}
+                        fill={color}
+                      >
+                        {code}
+                        {name ? ` ${name}` : ""}
+                        {isBond ? ` · ${T.annualYieldBondOnlyTag}` : ""}
+                      </text>
+                    </g>
+
+                    {/* 此分層專屬 Y 軸刻度與水平基準線 */}
+                    {shownTicks.map((tick) => {
+                      const y = lyOf(tick);
+                      const isZero = tick === 0;
+                      return (
+                        <g key={tick}>
+                          <line
+                            x1={padding.left}
+                            x2={width - padding.right}
+                            y1={y}
+                            y2={y}
+                            stroke={isZero ? "currentColor" : "var(--line)"}
+                            strokeDasharray={isZero ? undefined : "3 3"}
+                            strokeWidth={isZero ? 1.15 : 0.9}
+                            opacity={isZero ? 0.45 : 0.5}
+                          />
+                          <text
+                            x={padding.left - 8}
+                            y={y + 3.5}
+                            textAnchor="end"
+                            fontSize={10}
+                            fill="currentColor"
+                            opacity={isZero ? 0.8 : 0.6}
+                          >
+                            {tick % 1 === 0 ? `${tick}%` : `${tick.toFixed(1)}%`}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* 此分層各年度長條 */}
+                    {years.map((year, yi) => {
+                      const pt = lookup.get(s.symbol)?.get(year);
+                      if (!pt) return null;
+                      const divVal = pt.yieldPct !== null ? Math.max(0, pt.yieldPct) : 0;
+                      const capVal = pt.capitalGainPct ?? null;
+                      const totalVal =
+                        pt.totalReturnPct !== undefined ? pt.totalReturnPct : pt.yieldPct;
+                      if (totalVal === null) return null;
+
+                      const slotX = padding.left + yi * groupSlotW;
+                      const barX = slotX + (groupSlotW - splitBarW) / 2;
+                      const rx = Math.min(3.5, splitBarW / 2);
+                      const isHovered = hoveredYear === year;
+
+                      let capRect: { y: number; h: number; negative: boolean } | null = null;
+                      if (capVal !== null && Math.abs(capVal) > 0.001) {
+                        if (capVal > 0) {
+                          const capTopY = lyOf(capVal);
+                          capRect = { y: capTopY, h: Math.max(2, lZeroY - capTopY), negative: false };
+                        } else {
+                          const capBotY = lyOf(capVal);
+                          capRect = { y: lZeroY, h: Math.max(2, capBotY - lZeroY), negative: true };
+                        }
+                      }
+
+                      let divRect: { y: number; h: number } | null = null;
+                      if (divVal > 0) {
+                        if (capVal !== null && capVal > 0) {
+                          const stackTopY = lyOf(capVal + divVal);
+                          const capTopY = capRect ? capRect.y : lyOf(capVal);
+                          divRect = { y: stackTopY, h: Math.max(2, capTopY - stackTopY) };
+                        } else {
+                          const divTopY = lyOf(divVal);
+                          divRect = { y: divTopY, h: Math.max(2, lZeroY - divTopY) };
+                        }
+                      }
+
+                      const topMostY = divRect
+                        ? divRect.y
+                        : capRect && !capRect.negative
+                        ? capRect.y
+                        : lZeroY;
+                      const bottomMostY =
+                        capRect && capRect.negative ? capRect.y + capRect.h : lZeroY;
+                      const labelY =
+                        totalVal >= 0
+                          ? Math.max(innerTop + 8, topMostY - 4)
+                          : Math.min(innerTop + innerH + 6, bottomMostY + 10);
+
+                      const isCapHovered =
+                        hoveredSegment?.symbol === s.symbol &&
+                        hoveredSegment?.year === year &&
+                        hoveredSegment?.part === "capitalGain";
+                      const isDivHovered =
+                        hoveredSegment?.symbol === s.symbol &&
+                        hoveredSegment?.year === year &&
+                        hoveredSegment?.part === "yield";
+
+                      return (
+                        <g
+                          key={`${s.symbol}-${year}`}
+                          onMouseEnter={() => {
+                            setHoveredYear(year);
+                            setHoveredSymbol(s.symbol);
+                          }}
+                          onMouseLeave={() => {
+                            setHoveredSymbol(null);
+                            setHoveredSegment(null);
+                          }}
+                          style={{ cursor: "pointer" }}
+                        >
+                          {capRect && (
+                            <rect
+                              x={barX}
+                              y={capRect.y}
+                              width={splitBarW}
+                              height={capRect.h}
+                              rx={divRect && !capRect.negative ? 0 : rx}
+                              fill={color}
+                              fillOpacity={isCapHovered ? 0.55 : pt.partial ? 0.22 : 0.34}
+                              stroke={color}
+                              strokeWidth={isCapHovered ? 1.8 : 1.1}
+                              strokeDasharray={capRect.negative || pt.partial ? "3 2" : undefined}
+                              onMouseEnter={() =>
+                                setHoveredSegment({
+                                  symbol: s.symbol,
+                                  code,
+                                  year,
+                                  part: "capitalGain",
+                                  value: capVal!,
+                                  total: totalVal,
+                                  isBond,
+                                  x: barX + splitBarW / 2,
+                                  y: capRect!.y + capRect!.h / 2,
+                                  color,
+                                })
+                              }
+                              onMouseLeave={() => setHoveredSegment(null)}
+                            />
+                          )}
+                          {divRect && (
+                            <rect
+                              x={barX}
+                              y={divRect.y}
+                              width={splitBarW}
+                              height={divRect.h}
+                              rx={rx}
+                              fill={color}
+                              fillOpacity={isDivHovered ? 1 : pt.partial ? 0.72 : 0.92}
+                              stroke={isDivHovered ? "var(--foreground)" : "none"}
+                              strokeWidth={isDivHovered ? 1.2 : 0}
+                              onMouseEnter={() =>
+                                setHoveredSegment({
+                                  symbol: s.symbol,
+                                  code,
+                                  year,
+                                  part: "yield",
+                                  value: pt.yieldPct ?? 0,
+                                  total: totalVal,
+                                  isBond,
+                                  x: barX + splitBarW / 2,
+                                  y: divRect!.y + divRect!.h / 2,
+                                  color,
+                                })
+                              }
+                              onMouseLeave={() => setHoveredSegment(null)}
+                            />
+                          )}
+                          {!capRect && !divRect && (
+                            <rect
+                              x={barX}
+                              y={lZeroY - 1.5}
+                              width={splitBarW}
+                              height={3}
+                              rx={1.5}
+                              fill={color}
+                              fillOpacity={0.8}
+                              onMouseEnter={() =>
+                                setHoveredSegment({
+                                  symbol: s.symbol,
+                                  code,
+                                  year,
+                                  part: "yield",
+                                  value: pt.yieldPct ?? 0,
+                                  total: totalVal,
+                                  isBond,
+                                  x: barX + splitBarW / 2,
+                                  y: lZeroY,
+                                  color,
+                                })
+                              }
+                              onMouseLeave={() => setHoveredSegment(null)}
+                            />
+                          )}
+                          {(showSplitLabels || isHovered) && (
+                            <text
+                              x={barX + splitBarW / 2}
+                              y={labelY}
+                              textAnchor="middle"
+                              fontSize={9.5}
+                              fontWeight={600}
+                              fill={color}
+                              style={{ pointerEvents: "none" }}
+                            >
+                              {capVal !== null
+                                ? formatSignedPct(totalVal, 1)
+                                : `${totalVal.toFixed(1)}%`}
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })}
+                  </g>
+                );
+              })}
+
+              {/* 分層模式浮動區段數值提示 */}
+              {hoveredSegment && (() => {
+                const seg = hoveredSegment;
+                const partLabel =
+                  seg.part === "yield" ? T.annualYieldDivLabel : T.annualYieldCapGainLabel;
+                const valStr =
+                  seg.part === "yield"
+                    ? `${seg.value.toFixed(2)}%`
+                    : formatSignedPct(seg.value, 2);
+                const totalStr = seg.isBond
+                  ? `${seg.total.toFixed(2)}%`
+                  : formatSignedPct(seg.total, 2);
+                const line1 = `${seg.code} · ${partLabel} ${valStr}`;
+                const line2 = seg.isBond
+                  ? `${seg.year}`
+                  : `${seg.year} · ${lang === "zh" ? "加總" : "Total"} ${totalStr}`;
+                const boxW = Math.max(150, Math.max(line1.length, line2.length) * 8 + 20);
+                const boxH = 40;
+                const tx = Math.min(
+                  width - padding.right - boxW,
+                  Math.max(padding.left, seg.x - boxW / 2)
+                );
+                const ty = Math.max(splitTop + 4, seg.y - boxH - 10);
+
+                return (
+                  <g style={{ pointerEvents: "none" }}>
+                    <rect
+                      x={tx}
+                      y={ty}
+                      width={boxW}
+                      height={boxH}
+                      rx={8}
+                      fill="var(--surface)"
+                      stroke={seg.color}
+                      strokeWidth={1.4}
+                      fillOpacity={0.96}
+                    />
+                    <text x={tx + 10} y={ty + 16} fontSize={10.5} fontWeight={700} fill={seg.color}>
+                      {line1}
+                    </text>
+                    <text x={tx + 10} y={ty + 31} fontSize={9.5} fill="currentColor" opacity={0.75}>
+                      {line2}
+                    </text>
+                  </g>
+                );
+              })()}
+            </svg>
+          );
+        })() : (
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full select-none"
@@ -271,16 +735,38 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                 onMouseEnter={() => setHoveredYear(year)}
                 style={{ cursor: "pointer" }}
               >
-                {/* 年度感應底區（有金融危機的年度加上極淡玫瑰紅底帶） */}
+                {/* 年度細垂直分隔線 */}
+                {yi > 0 && (
+                  <line
+                    x1={slotX}
+                    x2={slotX}
+                    y1={padding.top}
+                    y2={padding.top + plotH}
+                    stroke="var(--line)"
+                    strokeWidth={1}
+                    strokeDasharray="2 3"
+                    opacity={0.55}
+                  />
+                )}
+
+                {/* 年度交替斑馬底紋（金融危機年度維持淡玫瑰紅底帶） */}
                 <rect
-                  x={slotX + 2}
+                  x={slotX + 1.5}
                   y={padding.top}
-                  width={Math.max(0, groupSlotW - 4)}
+                  width={Math.max(0, groupSlotW - 3)}
                   height={plotH}
-                  rx={6}
-                  fill={hasCrisis ? "#E11D48" : isHovered ? "var(--orchid-ink)" : "transparent"}
+                  rx={5}
+                  fill={hasCrisis ? "#E11D48" : isHovered ? "var(--orchid-ink)" : "currentColor"}
                   fillOpacity={
-                    hasCrisis ? (isHovered ? 0.12 : 0.045) : isHovered ? 0.06 : 0
+                    hasCrisis
+                      ? isHovered
+                        ? 0.13
+                        : 0.055
+                      : isHovered
+                      ? 0.07
+                      : yi % 2 === 0
+                      ? 0.035
+                      : 0
                   }
                 />
 
@@ -457,6 +943,34 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                         />
                       )}
 
+                      {/* 0% 彩色貼地基座標記（讓低值／0% 標的如 BIL 在每年仍清晰可見） */}
+                      {!capRect && !divRect && (
+                        <rect
+                          x={barX}
+                          y={zeroY - 1.5}
+                          width={barW}
+                          height={3}
+                          rx={1.5}
+                          fill={color}
+                          fillOpacity={isDivHovered ? 1 : 0.8}
+                          onMouseEnter={() =>
+                            setHoveredSegment({
+                              symbol: s.symbol,
+                              code,
+                              year,
+                              part: "yield",
+                              value: pt.yieldPct ?? 0,
+                              total: totalVal,
+                              isBond,
+                              x: barX + barW / 2,
+                              y: zeroY,
+                              color,
+                            })
+                          }
+                          onMouseLeave={() => setHoveredSegment(null)}
+                        />
+                      )}
+
                       {(showDirectLabels || isHovered) && (
                         <text
                           x={barX + barW / 2}
@@ -550,6 +1064,7 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
             );
           })()}
         </svg>
+        )}
 
         {/* 即時年度對比資訊列（固定高度預留危機列，避免滑鼠移入時版面跳動） */}
         <div className="mt-2 pt-2.5 border-t border-[var(--line)] flex flex-col gap-1.5 text-xs">
