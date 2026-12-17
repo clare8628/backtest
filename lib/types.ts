@@ -180,6 +180,26 @@ export interface ChartPoint {
   priceTWD: number | null;
 }
 
+export interface AnnualYieldPoint {
+  year: number;
+  /** Annual dividend yield % = (total dividends paid in year / avg close in year) * 100. */
+  yieldPct: number | null;
+  /** Calendar-year price capital gain % = ((endClose - startClose) / startClose) * 100.
+   *  null for pure Bond ETFs (which display yield only). */
+  capitalGainPct?: number | null;
+  /** Combined annual return % = (yieldPct ?? 0) + (capitalGainPct ?? 0).
+   *  Equals yieldPct for pure Bond ETFs. */
+  totalReturnPct?: number | null;
+  /** Total cash distributions per share in this calendar year (native currency). */
+  totalDividend: number;
+  /** Number of dividend payouts in this calendar year. */
+  payoutCount: number;
+  /** Average closing price in this calendar year (native currency). */
+  avgClose: number;
+  /** True if this calendar year is incomplete within the backtest window (partial start or YTD). */
+  partial: boolean;
+}
+
 export interface ChartSeries {
   symbol: string;
   currency: Currency; // the symbol's native trading currency
@@ -188,4 +208,8 @@ export interface ChartSeries {
   simulated?: boolean;
   /** Stock/ETF split events within the chart range */
   splits?: SplitEvent[];
+  /** True for pure Bond ETFs (e.g. SGOV), which show annual dividend yield only without capital gain stacking. */
+  isBondEtf?: boolean;
+  /** Calendar-year dividend yield (+ capital gain for non-bond symbols) breakdown within the aligned backtest window */
+  annualYields?: AnnualYieldPoint[];
 }

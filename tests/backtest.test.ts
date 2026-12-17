@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { computeMetrics, recommend, maxDrawdown, dailyReturns, dailyReturnsWithDates, normalizeToIndex, downsamplePrices, RECOMMENDATION_WEIGHTS, calculateBeta, monthEndCloses, trendStrength, periodsPerYear, stdDev, incomeProfile, simulateWithdrawnSeries, commonWindow, calculateBacktestRange, RANGE_MIN_YEARS, RANGE_MAX_YEARS } from "@/lib/backtest";
+import { computeMetrics, recommend, maxDrawdown, dailyReturns, dailyReturnsWithDates, normalizeToIndex, downsamplePrices, RECOMMENDATION_WEIGHTS, calculateBeta, monthEndCloses, trendStrength, periodsPerYear, stdDev, incomeProfile, computeAnnualYields, averageAnnualYield, simulateWithdrawnSeries, commonWindow, calculateBacktestRange, RANGE_MIN_YEARS, RANGE_MAX_YEARS } from "@/lib/backtest";
 import { parseStooqCsv, toStooqSymbol, toYahooSymbol, splitsUnreported, getKnownSplits, KNOWN_SPLITS, isTaiwanListed, symbolCandidates, lookupSymbol } from "@/lib/marketData";
-import { displaySymbol, findEntry, fundSizeIn, getAssetClass, getCreditRating, getFundSize, getFundSizeUnavailableReason, getManagementFee, hasKnownManagementFee, nativeCurrencyOf, registerDynamicSymbol, searchCatalog, SYMBOL_CATALOG } from "@/lib/symbolCatalog";
+import { displaySymbol, findEntry, fundSizeIn, getAssetClass, getCreditRating, getFundSize, getFundSizeUnavailableReason, getManagementFee, hasKnownManagementFee, isBondEtf, nativeCurrencyOf, registerDynamicSymbol, searchCatalog, SYMBOL_CATALOG } from "@/lib/symbolCatalog";
 import { formatBuildStamp, formatBuildTime } from "@/lib/version";
 import { PricePoint, BacktestMetrics, SymbolSeries } from "@/lib/types";
 
@@ -1412,5 +1412,104 @@ describe("009816 KGI Taiwan TOP 50 in catalog [BAC-26]", () => {
     expect(findEntry("009816")?.symbol).toBe("009816.TW");
     expect(isTaiwanListed("009816")).toBe(true);
     expect(nativeCurrencyOf("009816")).toBe("TWD");
+  });
+});
+
+describe("computeAnnualYields & averageAnnualYield", () => {
+  it("computes calendar-year yield % = total dividends / avg close * 100 and marks partial years", () => {
+    const prices: PricePoint[] = [
+      { date: "2023-01-03", close: 100 },
+      { date: "2023-06-15", close: 100 },
+      { date: "2023-12-28", close: 100 },
+      { date: "2024-01-02", close: 120 },
+      { date: "2024-06-15", close: 120 },
+      { date: "2024-12-30", close: 120 },
+      { date: "2025-01-02", close: 100 },
+      { date: "2025-05-15", close: 100 }, // partial YTD year
+    ];
+    const dividends = [
+      { date: "2023-01-20", amount: 6 },
+      { date: "2023-07-20", amount: 6 }, // 12 / 100 = 12%
+      { date: "2024-03-15", amount: 2.4 },
+      { date: "2024-09-15", amount: 2.4 }, // 4.8 / 120 = 4%
+      { date: "2025-02-15", amount: 2 }, // 2 / 100 = 2% (partial)
+      { date: "2022-12-01", amount: 5 }, // outside price window -> ignored
+    ];
+
+    const res = computeAnnualYields(prices, dividends);
+    expect(res).toHaveLength(3);
+    expect(res[0]).toEqual({
+      year: 2023,
+      yieldPct: 12,
+      capitalGainPct: null,
+      totalReturnPct: 12,
+      totalDividend: 12,
+      payoutCount: 2,
+      avgClose: 100,
+      partial: false,
+    });
+    expect(res[1]).toEqual({
+      year: 2024,
+      yieldPct: 4,
+      capitalGainPct: null,
+      totalReturnPct: 4,
+      totalDividend: 4.8,
+      payoutCount: 2,
+      avgClose: 120,
+      partial: false,
+    });
+    expect(res[2]).toEqual({
+      year: 2025,
+      yieldPct: 2,
+      capitalGainPct: null,
+      totalReturnPct: 2,
+      totalDividend: 2,
+      payoutCount: 1,
+      avgClose: 100,
+      partial: true,
+    });
+    // Period average uses complete years (2023: 12%, 2024: 4%) => 8%
+    expect(averageAnnualYield(res)).toBe(8);
+  });
+
+  it("stacks annual capital gain + dividend yield for equity ETFs (including negative gain years) and excludes capital gain for bond ETFs", () => {
+    const prices: PricePoint[] = [
+      { date: "2022-01-03", close: 100 },
+      { date: "2022-12-30", close: 80 }, // -20% capital gain, avgClose 90
+      { date: "2023-01-03", close: 82 },
+      { date: "2023-12-29", close: 100 }, // (100 - 80) / 80 = +25% capital gain, avgClose 91
+    ];
+    const dividends = [
+      { date: "2022-07-15", amount: 2.7 }, // 2.7 / 90 = 3%
+      { date: "2023-07-15", amount: 3.64 }, // 3.64 / 91 = 4%
+    ];
+
+    const equity = computeAnnualYields(prices, dividends, { includeCapitalGain: true });
+    expect(equity[0].yieldPct).toBe(3);
+    expect(equity[0].capitalGainPct).toBe(-20);
+    expect(equity[0].totalReturnPct).toBe(-17);
+    expect(equity[1].yieldPct).toBe(4);
+    expect(equity[1].capitalGainPct).toBe(25);
+    expect(equity[1].totalReturnPct).toBe(29);
+    expect(averageAnnualYield(equity)).toBe(6); // (-17 + 29) / 2
+
+    expect(isBondEtf("SGOV")).toBe(true);
+    expect(isBondEtf("00865B.TW")).toBe(true);
+    expect(isBondEtf("0050.TW")).toBe(false);
+    expect(isBondEtf("VOO")).toBe(false);
+  });
+
+  it("returns empty array when dividends feed is undefined, and 0% when empty array", () => {
+    const prices: PricePoint[] = [
+      { date: "2024-01-02", close: 100 },
+      { date: "2024-12-30", close: 100 },
+    ];
+    expect(computeAnnualYields(prices, undefined)).toEqual([]);
+    expect(averageAnnualYield([])).toBeNull();
+
+    const zeroDiv = computeAnnualYields(prices, []);
+    expect(zeroDiv).toHaveLength(1);
+    expect(zeroDiv[0].yieldPct).toBe(0);
+    expect(averageAnnualYield(zeroDiv)).toBe(0);
   });
 });

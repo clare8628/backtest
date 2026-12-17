@@ -395,6 +395,11 @@ export function getAssetClass(symbol: string): string | undefined {
   return findEntry(symbol)?.assetClass;
 }
 
+/** True when the symbol is a pure Bond ETF in the catalog (e.g. SGOV, BIL, TLT, 00865B). */
+export function isBondEtf(symbol: string): boolean {
+  return findEntry(symbol)?.category === "Bond ETF";
+}
+
 /** Credit tier from the fund's official name; undefined when it states none. */
 export function getCreditRating(symbol: string): string | undefined {
   return findEntry(symbol)?.creditRating;

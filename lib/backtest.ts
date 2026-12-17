@@ -1,4 +1,4 @@
-import { BacktestMetrics, DividendEvent, IndexedPoint, PricePoint, Recommendation, SymbolSeries } from "./types";
+import { AnnualYieldPoint, BacktestMetrics, DividendEvent, IndexedPoint, PricePoint, Recommendation, SymbolSeries } from "./types";
 import { getManagementFee } from "./symbolCatalog";
 import { isSimulatedSymbol, stripSimSuffix } from "./leverageSim";
 
@@ -625,6 +625,125 @@ export function incomeProfile(
     latestAnnualizedYieldPct: annualized[recent.indexOf(latest)],
     avgAnnualizedYieldPct: valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : null,
   };
+}
+
+/**
+ * Calendar-year realized dividend yield (+ price capital gain for non-bond symbols):
+ *   yieldPct       = (total dividends paid in year / average close price in year) * 100
+ *   capitalGainPct = ((yearEndClose - prevYearEndOrFirstClose) / prevYearEndOrFirstClose) * 100
+ *                    (null when `includeCapitalGain` is false, e.g. pure Bond ETFs like SGOV)
+ *   totalReturnPct = (yieldPct ?? 0) + (capitalGainPct ?? 0)
+ */
+export function computeAnnualYields(
+  prices: PricePoint[],
+  dividends: DividendEvent[] | undefined,
+  options?: { includeCapitalGain?: boolean }
+): AnnualYieldPoint[] {
+  const includeCapitalGain = options?.includeCapitalGain ?? false;
+  if (prices.length === 0) return [];
+  if (!dividends && !includeCapitalGain) return [];
+
+  const windowStart = prices[0].date;
+  const windowEnd = prices[prices.length - 1].date;
+
+  const byYear = new Map<
+    number,
+    {
+      sumClose: number;
+      count: number;
+      firstDate: string;
+      lastDate: string;
+      firstClose: number;
+      lastClose: number;
+    }
+  >();
+  for (const p of prices) {
+    const year = Number(p.date.slice(0, 4));
+    const bucket = byYear.get(year);
+    if (!bucket) {
+      byYear.set(year, {
+        sumClose: p.close,
+        count: 1,
+        firstDate: p.date,
+        lastDate: p.date,
+        firstClose: p.close,
+        lastClose: p.close,
+      });
+    } else {
+      bucket.sumClose += p.close;
+      bucket.count += 1;
+      if (p.date < bucket.firstDate) {
+        bucket.firstDate = p.date;
+        bucket.firstClose = p.close;
+      }
+      if (p.date > bucket.lastDate) {
+        bucket.lastDate = p.date;
+        bucket.lastClose = p.close;
+      }
+    }
+  }
+
+  const divByYear = new Map<number, { total: number; count: number }>();
+  if (dividends) {
+    for (const d of dividends) {
+      if (d.date < windowStart || d.date > windowEnd) continue;
+      const year = Number(d.date.slice(0, 4));
+      const cur = divByYear.get(year) ?? { total: 0, count: 0 };
+      cur.total += d.amount;
+      cur.count += 1;
+      divByYear.set(year, cur);
+    }
+  }
+
+  const years = [...byYear.keys()].sort((a, b) => a - b);
+  let prevYearLastClose: number | null = null;
+
+  return years.map((year) => {
+    const bucket = byYear.get(year)!;
+    const avgClose = bucket.sumClose / bucket.count;
+    const div = divByYear.get(year) ?? { total: 0, count: 0 };
+    const yieldPct =
+      dividends && avgClose > 0 ? round2((div.total / avgClose) * 100) : null;
+
+    let capitalGainPct: number | null = null;
+    if (includeCapitalGain) {
+      const startClose = prevYearLastClose ?? bucket.firstClose;
+      if (startClose > 0) {
+        capitalGainPct = round2(((bucket.lastClose - startClose) / startClose) * 100);
+      }
+    }
+    prevYearLastClose = bucket.lastClose;
+
+    const totalReturnPct =
+      yieldPct === null && capitalGainPct === null
+        ? null
+        : round2((yieldPct ?? 0) + (capitalGainPct ?? 0));
+
+    const partial = bucket.firstDate.slice(5) > "01-15" || bucket.lastDate.slice(5) < "12-15";
+    return {
+      year,
+      yieldPct,
+      capitalGainPct,
+      totalReturnPct,
+      totalDividend: Math.round(div.total * 10000) / 10000,
+      payoutCount: div.count,
+      avgClose: round2(avgClose),
+      partial,
+    };
+  });
+}
+
+/** Period-average annual return (yield + capital gain for non-bond, or yield only for bonds):
+ *  uses complete calendar years when available, else all non-null years. */
+export function averageAnnualYield(points: AnnualYieldPoint[] | undefined): number | null {
+  if (!points || points.length === 0) return null;
+  const valOf = (p: AnnualYieldPoint) =>
+    p.totalReturnPct !== undefined ? p.totalReturnPct : p.yieldPct;
+  const full = points.filter((p) => !p.partial && valOf(p) !== null);
+  const pool = full.length > 0 ? full : points.filter((p) => valOf(p) !== null);
+  if (pool.length === 0) return null;
+  const sum = pool.reduce((acc, p) => acc + (valOf(p) ?? 0), 0);
+  return round2(sum / pool.length);
 }
 
 /** Closing price on the last trading day of each calendar month, in order. */

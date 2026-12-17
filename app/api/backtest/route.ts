@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  computeAnnualYields,
   computeMetrics,
   recommend,
   dailyReturnsWithDates,
@@ -19,6 +20,7 @@ import {
   getAssetClass,
   getCreditRating,
   hasKnownManagementFee,
+  isBondEtf,
   nativeCurrencyOf,
 } from "@/lib/symbolCatalog";
 import { isSimulatedSymbol, stripSimSuffix } from "@/lib/leverageSim";
@@ -276,7 +278,19 @@ export async function POST(req: NextRequest) {
         const priceTWD = currency === "TWD" ? p.close : rate !== null ? round2(p.close * rate) : null;
         return { date: p.date, priceUSD, priceTWD };
       });
-      return { symbol: s.symbol, currency, points, simulated: isSimulatedSymbol(s.symbol) && usesSimulation(s), splits: windowSplits };
+      const bondOnly = isBondEtf(s.symbol);
+      const annualYields = computeAnnualYields(s.prices, s.dividends, {
+        includeCapitalGain: !bondOnly,
+      });
+      return {
+        symbol: s.symbol,
+        currency,
+        points,
+        simulated: isSimulatedSymbol(s.symbol) && usesSimulation(s),
+        splits: windowSplits,
+        isBondEtf: bondOnly,
+        annualYields,
+      };
     });
 
     return NextResponse.json({

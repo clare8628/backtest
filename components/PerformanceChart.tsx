@@ -6,6 +6,7 @@ import { Lang, t } from "@/lib/i18n";
 import { symbolLabel } from "@/lib/symbolCatalog";
 import { isSimulatedSymbol, parseAllocation, variantSymbol } from "@/lib/leverageSim";
 import { simulateWithdrawnSeries } from "@/lib/backtest";
+import AnnualYieldView from "./AnnualYieldView";
 
 // 現代金融精緻高對比調色盤（兼顧高辨識度、色盲友善與 Equals 品牌質感）
 export const SERIES_COLORS = [
@@ -56,7 +57,7 @@ interface Props {
   onSimSettingsChange?: (settings: SimSettings) => void;
 }
 
-interface CrisisEvent {
+export interface CrisisEvent {
   date: string; // ISO date
   zh: string;
   en: string;
@@ -83,7 +84,7 @@ const CRISES: CrisisEvent[] = [
   { date: "2024-08-05", zh: "2024年全球黑色星期一（日圓套利平倉）", en: "2024 Global Black Monday (Yen Carry Unwind)" },
 ];
 
-type ChartMode = "price" | "index";
+type ChartMode = "price" | "index" | "yield";
 type ChartScale = "linear" | "log";
 
 interface PlottedPoint {
@@ -577,9 +578,9 @@ export default function PerformanceChart({
       {/* 頂部控制面板 */}
       <div className="flex flex-wrap justify-between items-center gap-2.5 text-xs bg-[var(--surface)] p-2.5 rounded-xl border border-[var(--line)] shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
-          {/* 模式切換：股價 / 指數 */}
+          {/* 模式切換：股價 / 指數 / 年度殖利率 */}
           <div className="flex p-0.5 bg-[var(--background)] rounded-full border border-[var(--line)]">
-            {(["price", "index"] as ChartMode[]).map((m) => (
+            {(["price", "index", "yield"] as ChartMode[]).map((m) => (
               <button
                 key={m}
                 onClick={() => setMode(m)}
@@ -590,12 +591,18 @@ export default function PerformanceChart({
                   boxShadow: mode === m ? "0 1px 3px rgba(0,0,0,0.12)" : "none",
                 }}
               >
-                {m === "price" ? T.chartModePrice : T.chartModeIndex}
+                {m === "price"
+                  ? T.chartModePrice
+                  : m === "index"
+                  ? T.chartModeIndex
+                  : T.chartModeAnnualYield}
               </button>
             ))}
           </div>
 
-          {/* 退休提領模擬開關 */}
+          {mode !== "yield" && (
+            <>
+              {/* 退休提領模擬開關 */}
           <div
             className="flex items-center gap-2 px-3 py-1 rounded-full border transition-all"
             style={{
@@ -678,39 +685,42 @@ export default function PerformanceChart({
           )}
 
           {/* 提領耗盡重大事件標註開關 (比照股票分割標註按鈕) */}
-          {depletionEvents.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowDepletions((v) => !v);
-                if (!showDepletions && !simEnabled) {
-                  updateSimSettings({ enabled: true });
-                }
-              }}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-full border transition-all cursor-pointer font-medium"
-              style={{
-                borderColor: showDepletions ? "#DC2626" : "var(--line)",
-                background: showDepletions ? "rgba(220, 38, 38, 0.08)" : "transparent",
-                color: showDepletions ? "#DC2626" : "inherit",
-              }}
-              title={lang === "zh" ? "標註或隱藏走勢圖上的資產耗盡歸零時間點" : "Toggle asset depletion markers on chart"}
-            >
-              <span>⚠️</span>
-              <span>{T.toggleDepletions}</span>
-              <span
-                className="px-1.5 py-0.2 rounded-full text-[10px] font-bold"
-                style={{
-                  background: showDepletions ? "#DC2626" : "var(--line)",
-                  color: showDepletions ? "white" : "inherit",
-                }}
-              >
-                {depletionEvents.length}
-              </span>
-            </button>
+              {depletionEvents.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDepletions((v) => !v);
+                    if (!showDepletions && !simEnabled) {
+                      updateSimSettings({ enabled: true });
+                    }
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1 rounded-full border transition-all cursor-pointer font-medium"
+                  style={{
+                    borderColor: showDepletions ? "#DC2626" : "var(--line)",
+                    background: showDepletions ? "rgba(220, 38, 38, 0.08)" : "transparent",
+                    color: showDepletions ? "#DC2626" : "inherit",
+                  }}
+                  title={lang === "zh" ? "標註或隱藏走勢圖上的資產耗盡歸零時間點" : "Toggle asset depletion markers on chart"}
+                >
+                  <span>⚠️</span>
+                  <span>{T.toggleDepletions}</span>
+                  <span
+                    className="px-1.5 py-0.2 rounded-full text-[10px] font-bold"
+                    style={{
+                      background: showDepletions ? "#DC2626" : "var(--line)",
+                      color: showDepletions ? "white" : "inherit",
+                    }}
+                  >
+                    {depletionEvents.length}
+                  </span>
+                </button>
+              )}
+            </>
           )}
         </div>
 
         {/* 右側刻度與幣別切換 */}
+        {mode !== "yield" && (
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
             <div className="flex p-0.5 bg-[var(--background)] rounded-full border border-[var(--line)]">
@@ -763,8 +773,20 @@ export default function PerformanceChart({
             </div>
           )}
         </div>
+        )}
       </div>
 
+      {mode === "yield" ? (
+        <AnnualYieldView
+          series={series}
+          lang={lang}
+          crises={visibleCrises}
+          colorBySymbol={Object.fromEntries(
+            plotted.map((p, idx) => [p.symbol, SERIES_COLORS[idx % SERIES_COLORS.length]])
+          )}
+        />
+      ) : (
+      <>
       {/* 走勢圖本體容器 */}
       <div className="relative w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3 shadow-xs overflow-hidden">
         <svg
@@ -1763,6 +1785,8 @@ export default function PerformanceChart({
           </p>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }
