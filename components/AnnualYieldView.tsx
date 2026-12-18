@@ -163,9 +163,20 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
   }
 
   const width = 840;
-  const height = 360;
-  const padding = { top: 36, right: 24, bottom: 42, left: 56 };
-  const plotW = width - padding.left - padding.right;
+  const paddingLeft = 56;
+  const paddingRight = 24;
+  const plotW = width - paddingLeft - paddingRight;
+  const groupSlotW = plotW / years.length;
+  // 每個年度欄位偏窄時改為 -45° 斜放，避免 4 位數年份彼此重疊
+  const rotateYearLabels = groupSlotW < 42;
+  const yearFontSize = rotateYearLabels ? (groupSlotW < 18 ? 9 : 10) : 11;
+  const padding = {
+    top: 36,
+    right: paddingRight,
+    bottom: rotateYearLabels ? 50 : 42,
+    left: paddingLeft,
+  };
+  const height = rotateYearLabels ? 368 : 360;
   const plotH = height - padding.top - padding.bottom;
 
   const { yMin, yMax, ticks: yTicks } = niceBounds(rawMin, rawMax);
@@ -173,7 +184,6 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
   const yOf = (val: number) => padding.top + ((yMax - val) / ySpan) * plotH;
   const zeroY = yOf(0);
 
-  const groupSlotW = plotW / years.length;
   const groupInnerW = Math.min(groupSlotW * 0.72, Math.max(34, series.length * 32));
   const barGap = series.length > 1 ? Math.min(3.5, groupInnerW * 0.07) : 0;
   const barW = Math.max(5, (groupInnerW - barGap * (series.length - 1)) / series.length);
@@ -245,7 +255,7 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
           const lanePadTop = 22;
           const lanePadBottom = 10;
           const splitTop = 26;
-          const splitBottom = 34;
+          const splitBottom = rotateYearLabels ? 48 : 34;
           const totalH = splitTop + series.length * laneH + (series.length - 1) * laneGap + splitBottom;
           const splitBarW = Math.max(8, Math.min(groupSlotW * 0.54, 30));
           const showSplitLabels = years.length <= 16 && splitBarW >= 16;
@@ -343,18 +353,29 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                         )}
                       </g>
                     )}
-                    <text
-                      x={slotX + groupSlotW / 2}
-                      y={totalH - 11}
-                      textAnchor="middle"
-                      fontSize={11}
-                      fontWeight={isHovered || hasCrisis ? 700 : 500}
-                      fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
-                      opacity={isHovered ? 1 : 0.78}
-                    >
-                      {year}
-                      {isPartial ? "*" : ""}
-                    </text>
+                    {(() => {
+                      const labelX = rotateYearLabels
+                        ? slotX + groupSlotW / 2 + 2
+                        : slotX + groupSlotW / 2;
+                      const labelY = rotateYearLabels
+                        ? totalH - splitBottom + 14
+                        : totalH - 11;
+                      return (
+                        <text
+                          x={labelX}
+                          y={labelY}
+                          textAnchor={rotateYearLabels ? "end" : "middle"}
+                          transform={rotateYearLabels ? `rotate(-45 ${labelX} ${labelY})` : undefined}
+                          fontSize={yearFontSize}
+                          fontWeight={isHovered || hasCrisis ? 700 : 500}
+                          fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
+                          opacity={isHovered ? 1 : 0.78}
+                        >
+                          {year}
+                          {isPartial ? "*" : ""}
+                        </text>
+                      );
+                    })()}
                   </g>
                 );
               })}
@@ -988,19 +1009,30 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                   );
                 })}
 
-                {/* X 軸年度標籤 */}
-                <text
-                  x={slotX + groupSlotW / 2}
-                  y={height - 14}
-                  textAnchor="middle"
-                  fontSize={11}
-                  fontWeight={isHovered || hasCrisis ? 700 : 500}
-                  fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
-                  opacity={isHovered ? 1 : 0.75}
-                >
-                  {year}
-                  {isPartial ? "*" : ""}
-                </text>
+                {/* X 軸年度標籤（欄位偏窄時自動 -45° 斜放防重疊） */}
+                {(() => {
+                  const labelX = rotateYearLabels
+                    ? slotX + groupSlotW / 2 + 2
+                    : slotX + groupSlotW / 2;
+                  const labelY = rotateYearLabels
+                    ? padding.top + plotH + 14
+                    : height - 14;
+                  return (
+                    <text
+                      x={labelX}
+                      y={labelY}
+                      textAnchor={rotateYearLabels ? "end" : "middle"}
+                      transform={rotateYearLabels ? `rotate(-45 ${labelX} ${labelY})` : undefined}
+                      fontSize={yearFontSize}
+                      fontWeight={isHovered || hasCrisis ? 700 : 500}
+                      fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
+                      opacity={isHovered ? 1 : 0.75}
+                    >
+                      {year}
+                      {isPartial ? "*" : ""}
+                    </text>
+                  );
+                })()}
               </g>
             );
           })}
