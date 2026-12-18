@@ -167,17 +167,65 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
   const paddingRight = 24;
   const plotW = width - paddingLeft - paddingRight;
   const groupSlotW = plotW / years.length;
-  // 每個年度欄位偏窄時改為 -45° 斜放，避免 4 位數年份彼此重疊
-  const rotateYearLabels = groupSlotW < 42;
-  const yearFontSize = rotateYearLabels ? (groupSlotW < 18 ? 9 : 10) : 11;
+  // 依每年度欄位寬度分三段自適應：正常水平 → 擁擠 -45° → 更擁擠 -90° 並縮小字體
+  const yearLabelMode: "horizontal" | "angled45" | "vertical90" =
+    groupSlotW < 24 ? "vertical90" : groupSlotW < 42 ? "angled45" : "horizontal";
+  const yearFontSize =
+    yearLabelMode === "vertical90"
+      ? groupSlotW < 14
+        ? 8
+        : 8.5
+      : yearLabelMode === "angled45"
+      ? 10
+      : 11;
+  const extraBottom = yearLabelMode === "horizontal" ? 0 : 8;
   const padding = {
     top: 36,
     right: paddingRight,
-    bottom: rotateYearLabels ? 50 : 42,
+    bottom: 42 + extraBottom,
     left: paddingLeft,
   };
-  const height = rotateYearLabels ? 368 : 360;
+  const height = 360 + extraBottom;
   const plotH = height - padding.top - padding.bottom;
+
+  const renderYearLabel = (
+    year: number,
+    slotX: number,
+    plotBottomY: number,
+    horizontalY: number,
+    isHovered: boolean,
+    hasCrisis: boolean,
+    isPartial: boolean,
+    baseOpacity: number
+  ) => {
+    const centerX = slotX + groupSlotW / 2;
+    const isVertical = yearLabelMode === "vertical90";
+    const isAngled = yearLabelMode === "angled45";
+    const labelX = isAngled ? centerX + 2 : centerX;
+    const labelY = isVertical
+      ? plotBottomY + 8
+      : isAngled
+      ? plotBottomY + 14
+      : horizontalY;
+    const angle = isVertical ? -90 : isAngled ? -45 : 0;
+
+    return (
+      <text
+        x={labelX}
+        y={labelY}
+        textAnchor={angle === 0 ? "middle" : "end"}
+        dominantBaseline={isVertical ? "central" : undefined}
+        transform={angle !== 0 ? `rotate(${angle} ${labelX} ${labelY})` : undefined}
+        fontSize={yearFontSize}
+        fontWeight={isHovered || hasCrisis ? 700 : 500}
+        fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
+        opacity={isHovered ? 1 : baseOpacity}
+      >
+        {year}
+        {isPartial ? "*" : ""}
+      </text>
+    );
+  };
 
   const { yMin, yMax, ticks: yTicks } = niceBounds(rawMin, rawMax);
   const ySpan = Math.max(1e-6, yMax - yMin);
@@ -255,7 +303,7 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
           const lanePadTop = 22;
           const lanePadBottom = 10;
           const splitTop = 26;
-          const splitBottom = rotateYearLabels ? 48 : 34;
+          const splitBottom = yearLabelMode === "horizontal" ? 34 : 48;
           const totalH = splitTop + series.length * laneH + (series.length - 1) * laneGap + splitBottom;
           const splitBarW = Math.max(8, Math.min(groupSlotW * 0.54, 30));
           const showSplitLabels = years.length <= 16 && splitBarW >= 16;
@@ -353,29 +401,16 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                         )}
                       </g>
                     )}
-                    {(() => {
-                      const labelX = rotateYearLabels
-                        ? slotX + groupSlotW / 2 + 2
-                        : slotX + groupSlotW / 2;
-                      const labelY = rotateYearLabels
-                        ? totalH - splitBottom + 14
-                        : totalH - 11;
-                      return (
-                        <text
-                          x={labelX}
-                          y={labelY}
-                          textAnchor={rotateYearLabels ? "end" : "middle"}
-                          transform={rotateYearLabels ? `rotate(-45 ${labelX} ${labelY})` : undefined}
-                          fontSize={yearFontSize}
-                          fontWeight={isHovered || hasCrisis ? 700 : 500}
-                          fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
-                          opacity={isHovered ? 1 : 0.78}
-                        >
-                          {year}
-                          {isPartial ? "*" : ""}
-                        </text>
-                      );
-                    })()}
+                    {renderYearLabel(
+                      year,
+                      slotX,
+                      totalH - splitBottom,
+                      totalH - 11,
+                      isHovered,
+                      hasCrisis,
+                      isPartial,
+                      0.78
+                    )}
                   </g>
                 );
               })}
@@ -1009,30 +1044,17 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                   );
                 })}
 
-                {/* X 軸年度標籤（欄位偏窄時自動 -45° 斜放防重疊） */}
-                {(() => {
-                  const labelX = rotateYearLabels
-                    ? slotX + groupSlotW / 2 + 2
-                    : slotX + groupSlotW / 2;
-                  const labelY = rotateYearLabels
-                    ? padding.top + plotH + 14
-                    : height - 14;
-                  return (
-                    <text
-                      x={labelX}
-                      y={labelY}
-                      textAnchor={rotateYearLabels ? "end" : "middle"}
-                      transform={rotateYearLabels ? `rotate(-45 ${labelX} ${labelY})` : undefined}
-                      fontSize={yearFontSize}
-                      fontWeight={isHovered || hasCrisis ? 700 : 500}
-                      fill={hasCrisis && isHovered ? "#DC2626" : "currentColor"}
-                      opacity={isHovered ? 1 : 0.75}
-                    >
-                      {year}
-                      {isPartial ? "*" : ""}
-                    </text>
-                  );
-                })()}
+                {/* X 軸年度標籤（依寬度自動水平／-45°／-90° 防重疊） */}
+                {renderYearLabel(
+                  year,
+                  slotX,
+                  padding.top + plotH,
+                  height - 14,
+                  isHovered,
+                  hasCrisis,
+                  isPartial,
+                  0.75
+                )}
               </g>
             );
           })}
