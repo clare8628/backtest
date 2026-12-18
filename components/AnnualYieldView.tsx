@@ -235,7 +235,65 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
   const groupInnerW = Math.min(groupSlotW * 0.72, Math.max(34, series.length * 32));
   const barGap = series.length > 1 ? Math.min(3.5, groupInnerW * 0.07) : 0;
   const barW = Math.max(5, (groupInnerW - barGap * (series.length - 1)) / series.length);
-  const showDirectLabels = years.length * series.length <= 36 && barW >= 18;
+  const barPitch = series.length > 1 ? barW + barGap : groupSlotW;
+  const showDirectLabels = years.length * series.length <= 48 && barPitch >= 12;
+
+  // 長條頂端／底端報酬百分比標籤：欄位偏窄（< 36px）時自動轉 -90° 垂直顯示避免重疊
+  const renderBarValueLabel = (
+    text: string,
+    cx: number,
+    topMostY: number,
+    bottomMostY: number,
+    totalVal: number,
+    plotTop: number,
+    plotBottom: number,
+    pitch: number,
+    color: string,
+    horizFontSize: number
+  ) => {
+    const isVertical = pitch < 36;
+    if (!isVertical) {
+      const y =
+        totalVal >= 0
+          ? Math.max(plotTop + 10, topMostY - 5)
+          : Math.min(plotBottom - 2, bottomMostY + 11);
+      return (
+        <text
+          x={cx}
+          y={y}
+          textAnchor="middle"
+          fontSize={horizFontSize}
+          fontWeight={600}
+          fill={color}
+          style={{ pointerEvents: "none" }}
+        >
+          {text}
+        </text>
+      );
+    }
+
+    const vFontSize = pitch < 14 ? 8 : 8.5;
+    const estLen = text.length * vFontSize * 0.62;
+    const cy =
+      totalVal >= 0
+        ? Math.max(plotTop + estLen + 2, topMostY - 4)
+        : Math.min(plotBottom - estLen - 2, bottomMostY + 4);
+    return (
+      <text
+        x={cx}
+        y={cy}
+        textAnchor={totalVal >= 0 ? "start" : "end"}
+        dominantBaseline="central"
+        transform={`rotate(-90 ${cx} ${cy})`}
+        fontSize={vFontSize}
+        fontWeight={600}
+        fill={color}
+        style={{ pointerEvents: "none" }}
+      >
+        {text}
+      </text>
+    );
+  };
 
   const activeYear = hoveredYear ?? years[years.length - 1];
 
@@ -306,7 +364,7 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
           const splitBottom = yearLabelMode === "horizontal" ? 34 : 48;
           const totalH = splitTop + series.length * laneH + (series.length - 1) * laneGap + splitBottom;
           const splitBarW = Math.max(8, Math.min(groupSlotW * 0.54, 30));
-          const showSplitLabels = years.length <= 16 && splitBarW >= 16;
+          const showSplitLabels = years.length <= 24 && groupSlotW >= 12;
 
           return (
             <svg
@@ -553,10 +611,6 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                         : lZeroY;
                       const bottomMostY =
                         capRect && capRect.negative ? capRect.y + capRect.h : lZeroY;
-                      const labelY =
-                        totalVal >= 0
-                          ? Math.max(innerTop + 8, topMostY - 4)
-                          : Math.min(innerTop + innerH + 6, bottomMostY + 10);
 
                       const isCapHovered =
                         hoveredSegment?.symbol === s.symbol &&
@@ -663,21 +717,21 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                               onMouseLeave={() => setHoveredSegment(null)}
                             />
                           )}
-                          {(showSplitLabels || isHovered) && (
-                            <text
-                              x={barX + splitBarW / 2}
-                              y={labelY}
-                              textAnchor="middle"
-                              fontSize={9.5}
-                              fontWeight={600}
-                              fill={color}
-                              style={{ pointerEvents: "none" }}
-                            >
-                              {capVal !== null
+                          {(showSplitLabels || isHovered) &&
+                            renderBarValueLabel(
+                              capVal !== null
                                 ? formatSignedPct(totalVal, 1)
-                                : `${totalVal.toFixed(1)}%`}
-                            </text>
-                          )}
+                                : `${totalVal.toFixed(1)}%`,
+                              barX + splitBarW / 2,
+                              topMostY,
+                              bottomMostY,
+                              totalVal,
+                              innerTop,
+                              innerTop + innerH,
+                              groupSlotW,
+                              color,
+                              9.5
+                            )}
                         </g>
                       );
                     })}
@@ -914,10 +968,6 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                     : zeroY;
                   const bottomMostY =
                     capRect && capRect.negative ? capRect.y + capRect.h : zeroY;
-                  const labelY =
-                    totalVal >= 0
-                      ? Math.max(padding.top + 10, topMostY - 5)
-                      : Math.min(padding.top + plotH - 2, bottomMostY + 11);
 
                   const isCapHovered =
                     hoveredSegment?.symbol === s.symbol &&
@@ -1027,19 +1077,20 @@ export default function AnnualYieldView({ series, lang, crises = [], colorBySymb
                         />
                       )}
 
-                      {(showDirectLabels || isHovered) && (
-                        <text
-                          x={barX + barW / 2}
-                          y={labelY}
-                          textAnchor="middle"
-                          fontSize={barW >= 24 ? 10 : 9}
-                          fontWeight={600}
-                          fill={color}
-                          style={{ pointerEvents: "none" }}
-                        >
-                          {capVal !== null ? formatSignedPct(totalVal, 1) : `${totalVal.toFixed(1)}%`}
-                        </text>
-                      )}
+                      {(showDirectLabels ||
+                        (isHovered && (barPitch >= 10 || hoveredSymbol === s.symbol))) &&
+                        renderBarValueLabel(
+                          capVal !== null ? formatSignedPct(totalVal, 1) : `${totalVal.toFixed(1)}%`,
+                          barX + barW / 2,
+                          topMostY,
+                          bottomMostY,
+                          totalVal,
+                          padding.top,
+                          padding.top + plotH,
+                          barPitch,
+                          color,
+                          barW >= 24 ? 10 : 9
+                        )}
                     </g>
                   );
                 })}
