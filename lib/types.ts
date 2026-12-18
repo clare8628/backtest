@@ -38,6 +38,10 @@ export interface SymbolSeries {
   /** Date the real series starts, set when the stretch before it was simulated
    *  from the underlying ETF (see leverageSim.ts); undefined when all real. */
   simulatedUntil?: string;
+  /** Earliest known trading date (YYYY-MM-DD) for this symbol from Yahoo's
+   *  `meta.firstTradeDate` (or the underlying ETF for @sim), allowing ceiling
+   *  calculation without a second full-history fetch. */
+  firstTradeDate?: string;
 }
 
 export interface BacktestMetrics {

@@ -37,6 +37,7 @@ interface YahooMeta {
   regularMarketPrice?: number;
   chartPreviousClose?: number;
   instrumentType?: string;
+  firstTradeDate?: number;
 }
 
 /**
@@ -91,8 +92,19 @@ async function extendWithSimulation(
     const underlying = await fetchRealDailyPrices(spec.underlying, rangeYears, forceRefresh);
     const first = series.prices[0];
     const prefix = simulatePrefix(first, underlying.prices, spec);
-    if (prefix.length === 0) return series;
-    return { ...series, prices: [...prefix, ...series.prices], simulatedUntil: first.date };
+    const earliestDate =
+      underlying.firstTradeDate && (!series.firstTradeDate || underlying.firstTradeDate < series.firstTradeDate)
+        ? underlying.firstTradeDate
+        : series.firstTradeDate;
+    if (prefix.length === 0) {
+      return earliestDate ? { ...series, firstTradeDate: earliestDate } : series;
+    }
+    return {
+      ...series,
+      prices: [...prefix, ...series.prices],
+      simulatedUntil: first.date,
+      firstTradeDate: earliestDate ?? prefix[0]?.date,
+    };
   } catch {
     return series;
   }
@@ -204,9 +216,12 @@ async function fetchFromYahoo(
   const host = hostIndex === 0 ? "query1.finance.yahoo.com" : "query2.finance.yahoo.com";
   const range = yearsToYahooRange(rangeYears);
   // range=max makes Yahoo return monthly bars; an explicit window keeps daily.
+  // Round period2 to the end of the current UTC day so the URL stays stable
+  // and Next/Cloudflare's 1-hour HTTP cache can actually hit instead of busting every second.
+  const endOfUtcDay = Math.floor(Date.now() / 86400000) * 86400 + 86400;
   const span =
     range === "max"
-      ? `period1=0&period2=${Math.floor(Date.now() / 1000) + 86400}`
+      ? `period1=0&period2=${endOfUtcDay}`
       : `range=${range}`;
   const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
     toYahooSymbol(symbol)
@@ -311,9 +326,10 @@ async function fetchFromYahoo(
   // window so downstream annualization uses the correct number of years.
   const cutoff = new Date();
   cutoff.setFullYear(cutoff.getFullYear() - rangeYears);
-  const trimmed = prices.filter((p) => new Date(p.date) >= cutoff);
+  const cutoffStr = cutoff.toISOString().slice(0, 10);
+  const trimmed = prices.filter((p) => p.date >= cutoffStr);
   const finalPrices = trimmed.length >= 2 ? trimmed : prices;
-  const usedCutoff = trimmed.length >= 2 ? cutoff : null;
+  const usedCutoffStr = trimmed.length >= 2 ? cutoffStr : null;
 
   // Historical prices from this endpoint are already split-adjusted (no
   // artificial jump around a split date), so a low share price never means a
@@ -344,7 +360,7 @@ async function fetchFromYahoo(
 
   const allSplits = Array.from(splitMap.values());
   const splits: SplitEvent[] = allSplits
-    .filter((s) => usedCutoff === null || new Date(s.date) >= usedCutoff)
+    .filter((s) => usedCutoffStr === null || s.date >= usedCutoffStr)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 
   // Cash distributions, for the income metrics. Unlike splits these need no
@@ -363,7 +379,13 @@ async function fetchFromYahoo(
         .sort((a, b) => (a.date < b.date ? -1 : 1))
     : undefined;
 
-  return { symbol: symbol.toUpperCase(), prices: finalPrices, splits, dividends };
+  const metaFirstTrade = result?.meta?.firstTradeDate;
+  const firstTradeDate =
+    typeof metaFirstTrade === "number" && Number.isFinite(metaFirstTrade)
+      ? new Date(metaFirstTrade * 1000).toISOString().slice(0, 10)
+      : prices[0]?.date;
+
+  return { symbol: symbol.toUpperCase(), prices: finalPrices, splits, dividends, firstTradeDate };
 }
 
 /**
@@ -463,13 +485,14 @@ async function fetchFromStooq(symbol: string, rangeYears: number, forceRefresh =
 
   const cutoff = new Date();
   cutoff.setFullYear(cutoff.getFullYear() - rangeYears);
-  const filtered = prices.filter((p) => new Date(p.date) >= cutoff);
+  const cutoffStr = cutoff.toISOString().slice(0, 10);
+  const filtered = prices.filter((p) => p.date >= cutoffStr);
 
   if (filtered.length === 0) {
     throw new Error("no rows in range");
   }
 
-  return { symbol: symbol.toUpperCase(), prices: filtered };
+  return { symbol: symbol.toUpperCase(), prices: filtered, firstTradeDate: prices[0]?.date };
 }
 
 export function toStooqSymbol(symbol: string): string {

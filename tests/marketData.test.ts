@@ -129,4 +129,33 @@ describe("00663L.TW 2025 1:7 split adjustment workaround", () => {
     expect(byDate.get("2025-05-29")).toBeCloseTo(25.06, 4);
     expect(byDate.get("2025-12-31")).toBeCloseTo(47.37, 4);
   });
+
+  it("extracts firstTradeDate from Yahoo meta without needing a second full-history fetch", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        chart: {
+          result: [
+            {
+              meta: {
+                symbol: "SPY",
+                firstTradeDate: Math.floor(Date.parse("1993-01-29T00:00:00Z") / 1000),
+              },
+              timestamp: [
+                Math.floor(Date.parse("2025-01-02T00:00:00Z") / 1000),
+                Math.floor(Date.parse("2026-01-02T00:00:00Z") / 1000),
+              ],
+              indicators: { quote: [{ close: [580, 620] }] },
+              events: {},
+            },
+          ],
+        },
+      }),
+    } as Response));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const series = await fetchDailyPrices("SPY", 5);
+    expect(series.firstTradeDate).toBe("1993-01-29");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

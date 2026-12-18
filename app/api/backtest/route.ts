@@ -103,22 +103,27 @@ export async function POST(req: NextRequest) {
       : rangeYears;
     const fetchRangeYears = Math.min(CEILING_FETCH_YEARS, Math.max(rangeYears, yearsFromStart));
 
-    // Main fetch at the user's requested (daily-resolution) range, plus a
-    // parallel low-cost fetch purely to learn each symbol's true native date
-    // span for the "max backtestable years" ceiling (see CEILING_FETCH_YEARS).
-    const [{ results, errors }, { results: ceilingResults }] = await Promise.all([
-      fetchMultiple(symbols, fetchRangeYears, forceRefresh),
-      fetchMultiple(symbols, CEILING_FETCH_YEARS, forceRefresh),
-    ]);
+    // Fetch daily-resolution data once per symbol. Each series already carries
+    // `firstTradeDate` from Yahoo's `meta.firstTradeDate`, so we no longer need
+    // a redundant second 50-year daily fetch just to compute maxBacktestYears —
+    // cutting external subrequests, CPU time, and Worker memory roughly in half.
+    const { results, errors } = await fetchMultiple(symbols, fetchRangeYears, forceRefresh);
 
     // Each symbol's own maximum backtestable history, independent of the
     // currently selected range — a fund listed 2 years ago tops out at ~2
     // years no matter how far the range slider is pushed.
     const maxBacktestYears: Record<string, number> = {};
     const firstTradeDates: Record<string, string | undefined> = {};
-    for (const s of ceilingResults) {
-      maxBacktestYears[s.symbol] = seriesYears(s.prices);
-      firstTradeDates[s.symbol] = s.prices[0]?.date;
+    for (const s of results) {
+      const firstDate = s.firstTradeDate ?? s.prices[0]?.date;
+      const lastDate = s.prices[s.prices.length - 1]?.date;
+      firstTradeDates[s.symbol] = firstDate;
+      if (firstDate && lastDate) {
+        const spanYears = (Date.parse(lastDate) - Date.parse(firstDate)) / MS_PER_YEAR;
+        maxBacktestYears[s.symbol] = Math.max(0, spanYears);
+      } else {
+        maxBacktestYears[s.symbol] = seriesYears(s.prices);
+      }
     }
 
     // Each symbol's actual data span within the requested range — a fund
