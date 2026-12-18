@@ -235,10 +235,31 @@ async function fetchFromYahoo(
 
   const prices: PricePoint[] = [];
   const cleanSym = symbol.toUpperCase().replace(/\.(TW|TWO)$/i, "");
+  // Yahoo Finance bug workaround: 00663L.TW underwent a 1:7 split in June 2025
+  // (resumed trading 2025-06-11). Yahoo adjusted prices from 2025-06-02 onwards (~24),
+  // but left all prices before 2025-06-02 unadjusted (2016 IPO ~20 up to ~257 in 2024-2025),
+  // causing a false -86% cliff drop on 2025-06-02.
+  // Detect unadjusted pre-split series via the last close before 2025-06-02 (> 60 vs ~25 adjusted),
+  // so earlier years (< 50) are also divided by 7 and this becomes a no-op if Yahoo fixes the feed.
+  let adjust00663LPreSplit = false;
+  if (cleanSym === "00663L") {
+    for (let i = timestamps.length - 1; i >= 0; i--) {
+      const c = closes[i];
+      if (c === null || c === undefined) continue;
+      const d = new Date(timestamps[i] * 1000).toISOString().slice(0, 10);
+      if (d < "2025-06-02") {
+        adjust00663LPreSplit = c > 60;
+        break;
+      }
+    }
+  }
   for (let i = 0; i < timestamps.length; i++) {
     let close = closes[i];
     if (close === null || close === undefined) continue;
     const date = new Date(timestamps[i] * 1000).toISOString().slice(0, 10);
+    if (adjust00663LPreSplit && date < "2025-06-02") {
+      close = close / 7;
+    }
     // Yahoo Finance bug workaround: 0050.TW underwent a 1:4 split in June 2025.
     // Yahoo adjusted prices from 2014-01-02 onwards (~14.5), but left prices before 2014-01-02
     // unadjusted (~30~58 instead of ~7.5~14.5), causing a false 75% cliff drop and severely

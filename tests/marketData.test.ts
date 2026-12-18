@@ -61,3 +61,72 @@ describe("fetchDailyPrices underlying-fetch dedup", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("00663L.TW 2025 1:7 split adjustment workaround", () => {
+  it("divides all pre-2025-06-02 closes (including early <50 prices) by 7 when unadjusted", async () => {
+    const bars: [string, number][] = [
+      ["2016-07-01", 20],
+      ["2024-12-31", 219.2],
+      ["2025-05-29", 175.4],
+      ["2025-06-02", 23.98],
+      ["2025-12-31", 47.37],
+    ];
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        chart: {
+          result: [
+            {
+              meta: { symbol: "00663L.TW" },
+              timestamp: bars.map(([d]) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 1000)),
+              indicators: { quote: [{ close: bars.map(([, c]) => c) }] },
+              events: {},
+            },
+          ],
+        },
+      }),
+    } as Response));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const series = await fetchDailyPrices("00663L.TW", 15);
+    const byDate = new Map(series.prices.map((p) => [p.date, p.close]));
+
+    expect(byDate.get("2016-07-01")).toBeCloseTo(20 / 7, 4);
+    expect(byDate.get("2024-12-31")).toBeCloseTo(219.2 / 7, 4);
+    expect(byDate.get("2025-05-29")).toBeCloseTo(175.4 / 7, 4);
+    expect(byDate.get("2025-06-02")).toBeCloseTo(23.98, 4);
+    expect(byDate.get("2025-12-31")).toBeCloseTo(47.37, 4);
+  });
+
+  it("is a no-op if Yahoo Finance already returns split-adjusted pre-2025-06-02 prices", async () => {
+    const bars: [string, number][] = [
+      ["2024-12-31", 31.31],
+      ["2025-05-29", 25.06],
+      ["2025-06-02", 23.98],
+      ["2025-12-31", 47.37],
+    ];
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        chart: {
+          result: [
+            {
+              meta: { symbol: "00663L.TW" },
+              timestamp: bars.map(([d]) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 1000)),
+              indicators: { quote: [{ close: bars.map(([, c]) => c) }] },
+              events: {},
+            },
+          ],
+        },
+      }),
+    } as Response));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const series = await fetchDailyPrices("00663L.TW", 5);
+    const byDate = new Map(series.prices.map((p) => [p.date, p.close]));
+
+    expect(byDate.get("2024-12-31")).toBeCloseTo(31.31, 4);
+    expect(byDate.get("2025-05-29")).toBeCloseTo(25.06, 4);
+    expect(byDate.get("2025-12-31")).toBeCloseTo(47.37, 4);
+  });
+});
